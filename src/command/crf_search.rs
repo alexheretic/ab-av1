@@ -200,7 +200,7 @@ pub async fn crf_search(
                 sample: status,
             } => {
                 if let StdoutFormat::Json = stdout_format {
-                    println!("{}", status.update_json(crf));
+                    println!("{}", status.sample_encode_update_json(crf));
                 }
                 let sample_encode::Status {
                     work,

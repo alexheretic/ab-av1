@@ -26,7 +26,7 @@ Note: In `crf-search`, `progress` is for the current crf attempt only. The total
 
 ### Example
 ```json
-{"crf":29.25,"fps":31.4,"full_pass":false,"progress":0.55,"sample":2,"samples":3,"type":"sample-encode-update","work":"encode"}
+{"crf":37.5,"fps":154.0,"full_pass":false,"progress":0.16249999403953552,"sample":1,"samples":2,"type":"sample-encode-update","work":"encode"}
 ```
 
 ## `sample-encode-done`

@@ -105,6 +105,9 @@ pub async fn sample_encode(mut args: Args) -> anyhow::Result<()> {
     while let Some(update) = run.next().await {
         match update? {
             Update::Status(status) => {
+                if let StdoutFormat::Json = stdout_fmt {
+                    println!("{}", status.sample_encode_update_json(crf));
+                }
                 let Status {
                     work,
                     fps,
@@ -124,9 +127,6 @@ pub async fn sample_encode(mut args: Args) -> anyhow::Result<()> {
                     _ => bar.set_message(format!("{label} {fps} fps, ")),
                 }
                 bar.set_position((progress * BAR_LEN_F).round() as _);
-                if let StdoutFormat::Json = stdout_fmt {
-                    println!("{}", status.update_json(crf));
-                }
             }
             Update::SampleResult { sample, result } => result.print_attempt(&bar, sample, None),
             Update::Done(output) => {
@@ -911,7 +911,7 @@ pub struct Status {
 
 impl Status {
     /// `sample-encode-update` json message, see _stdout-format-json.md_.
-    pub fn update_json(&self, crf: f32) -> serde_json::Value {
+    pub fn sample_encode_update_json(&self, crf: f32) -> serde_json::Value {
         let mut json = serde_json::json!({
             "type": "sample-encode-update",
             "crf": crf,
@@ -943,7 +943,7 @@ fn sample_encode_update_json_message() {
         full_pass: false,
     };
     assert_eq!(
-        status.update_json(29.25).to_string(),
+        status.sample_encode_update_json(29.25).to_string(),
         r#"{"crf":29.25,"fps":31.5,"full_pass":false,"progress":0.5,"sample":2,"samples":3,"type":"sample-encode-update","work":"encode"}"#
     );
 
@@ -952,7 +952,7 @@ fn sample_encode_update_json_message() {
     status.fps = 0.0;
     status.full_pass = true;
     assert_eq!(
-        status.update_json(29.25).to_string(),
+        status.sample_encode_update_json(29.25).to_string(),
         r#"{"crf":29.25,"full_pass":true,"progress":0.5,"sample":2,"samples":3,"type":"sample-encode-update","work":"xpsnr"}"#
     );
 }
