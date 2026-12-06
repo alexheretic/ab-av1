@@ -9,7 +9,7 @@ Notes:
 * Failures print an `Error: ...` line to stderr and exit non-zero, in json mode too. The only failure also reported as json is a failed crf-search, see [`crf-search-error`](#crf-search-error).
 
 ## `sample-encode-update`
-Progress of a sample encode run, emitted as each sample is encoded & scored, roughly matching the stderr progress bar updates. `crf-search` emits these for every crf attempt. The number & frequency of updates are not guaranteed, e.g. there may be few or none for cached results.
+Progress of a sample encode run, emitted as each sample is encoded & scored, roughly matching the stderr progress bar updates. `crf-search` emits these for every crf attempt. The number & frequency of updates are not guaranteed, e.g. there are fewer for cached results.
 
 Field | Description | Type/Units
 ---|---|---
@@ -17,7 +17,7 @@ Field | Description | Type/Units
 `crf` | Encoder crf being used | float
 `fps` | Current frames per second of `work` (omitted when unknown) | float
 `full_pass` | Encoding the entire input as a single sample | bool
-`progress` | Progress of this sample encode run, from `0` to `1` | float
+`progress` | Progress of this sample encode run, from `0` to `1`. May not reach `1`, the run is complete at `sample-encode-done` | float
 `sample` | Current sample number, starting at `1` | uint
 `samples` | Total number of samples | uint
 `work` | Kind of work in progress: `"encode"`, `"vmaf"` or `"xpsnr"` | string
