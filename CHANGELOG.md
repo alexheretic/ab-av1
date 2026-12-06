@@ -1,3 +1,7 @@
+# Unreleased
+* Add sample-encode & crf-search `--stdout-format json` `sample-encode-update` progress messages,
+  see [stdout-format-json.md](stdout-format-json.md#sample-encode-update).
+
 # v0.12.0
 * Use vmaf v1.0.16 models by default.
   Fallbacks to retrying with previous v0 model defaults if the newer models are not supported.

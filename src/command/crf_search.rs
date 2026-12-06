@@ -197,16 +197,19 @@ pub async fn crf_search(
             Update::Status {
                 crf_run,
                 crf,
-                sample:
-                    sample_encode::Status {
-                        work,
-                        fps,
-                        progress,
-                        sample,
-                        samples,
-                        full_pass,
-                    },
+                sample: status,
             } => {
+                if let StdoutFormat::Json = stdout_format {
+                    println!("{}", status.update_json(crf));
+                }
+                let sample_encode::Status {
+                    work,
+                    fps,
+                    progress,
+                    sample,
+                    samples,
+                    full_pass,
+                } = status;
                 bar.set_position(guess_progress(crf_run, progress, thorough) as _);
                 let crf = TerseF32(crf);
                 match full_pass {
