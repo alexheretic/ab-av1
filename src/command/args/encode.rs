@@ -2,6 +2,7 @@ use crate::{
     ffmpeg::FfmpegEncodeArgs,
     ffprobe::{Ffprobe, ProbeError},
     float::TerseF32,
+    time::HumanDuration,
 };
 use anyhow::ensure;
 use clap::{Parser, ValueHint};
@@ -480,7 +481,7 @@ impl fmt::Display for KeyInterval {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Frames(frames) => write!(f, "{frames}"),
-            Self::Duration(d) => write!(f, "{}", humantime::format_duration(*d)),
+            Self::Duration(d) => write!(f, "{}", HumanDuration(*d)),
         }
     }
 }
@@ -494,7 +495,7 @@ impl std::str::FromStr for KeyInterval {
             Ok(f) => return Ok(Self::Frames(f)),
             Err(err) => err,
         };
-        match humantime::parse_duration(s) {
+        match crate::time::parse_duration(s) {
             Ok(d) => Ok(Self::Duration(d)),
             Err(e) => Err(anyhow::anyhow!("frames: {frame_err}, duration: {e}")),
         }
