@@ -90,7 +90,7 @@ pub struct Sample {
     /// More samples take longer but may provide a more accurate result.
     ///
     /// Setting --samples overrides this value.
-    #[arg(long, default_value = "12m", value_parser = humantime::parse_duration)]
+    #[arg(long, default_value = "12m", value_parser = crate::time::parse_duration)]
     pub sample_every: Duration,
 
     /// Minimum number of samples. So at least this many samples will be used.
@@ -98,7 +98,7 @@ pub struct Sample {
     pub min_samples: Option<u64>,
 
     /// Duration of each sample.
-    #[arg(long, default_value = "20s", value_parser = humantime::parse_duration)]
+    #[arg(long, default_value = "20s", value_parser = crate::time::parse_duration)]
     pub sample_duration: Duration,
 
     /// Keep temporary files after exiting.

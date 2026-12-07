@@ -9,6 +9,7 @@ use crate::{
     log::ProgressLogger,
     process::FfmpegOut,
     temporary::{self, TempKind},
+    time::HumanDuration,
 };
 use anyhow::{Context, ensure};
 use clap::Parser;
@@ -190,8 +191,8 @@ pub async fn run(
         ensure!(
             expected.abs_diff(actual) <= VERIFY_DURATION_TOLERANCE,
             "verify: output duration {} does not match input duration {}",
-            humantime::format_duration(floor_ms(actual)),
-            humantime::format_duration(floor_ms(*expected)),
+            HumanDuration(floor_ms(actual)),
+            HumanDuration(floor_ms(*expected)),
         );
     }
     bar.finish();
