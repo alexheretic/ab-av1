@@ -8,6 +8,27 @@ Notes:
 * Later versions may add keys & message kinds, consumers should ignore unknown ones.
 * Failures print an `Error: ...` line to stderr and exit non-zero, in json mode too. The only failure also reported as json is a failed crf-search, see [`crf-search-error`](#crf-search-error).
 
+## `sample-encode-update`
+Progress of a sample encode run, emitted as each sample is encoded & scored, roughly matching the stderr progress bar updates. `crf-search` emits these for every crf attempt. The number & frequency of updates are not guaranteed, e.g. there are fewer for cached results.
+
+Field | Description | Type/Units
+---|---|---
+`type` | `"sample-encode-update"` | string
+`crf` | Encoder crf being used | float
+`fps` | Current frames per second of `work` (omitted when unknown) | float
+`full_pass` | Encoding the entire input as a single sample | bool
+`progress` | Progress of this sample encode run, from `0` to `1`. May not reach `1`, the run is complete at `sample-encode-done` | float
+`sample` | Current sample number, starting at `1` | uint
+`samples` | Total number of samples | uint
+`work` | Kind of work in progress: `"encode"`, `"vmaf"` or `"xpsnr"` | string
+
+Note: In `crf-search`, `progress` is for the current crf attempt only. The total number of attempts is unknown in advance; the stderr progress bar estimates overall progress using [`guess_progress`](https://github.com/alexheretic/ab-av1/blob/main/src/command/crf_search.rs) logic, which consumers may wish to replicate.
+
+### Example
+```json
+{"crf":37.5,"fps":154.0,"full_pass":false,"progress":0.16249999403953552,"sample":1,"samples":2,"type":"sample-encode-update","work":"encode"}
+```
+
 ## `sample-encode-done`
 Emitted after all samples of a sample encode run are encoded & scored. `sample-encode` emits one at the end of the run, `crf-search` one per crf attempt.
 
@@ -64,17 +85,18 @@ Field | Description | Type/Units
 ```
 
 ## `sample-encode` output
-A single `sample-encode-done`.
+Any number of `sample-encode-update`, ending with a single `sample-encode-done`.
 
 ## `crf-search` output
-A `sample-encode-done` per crf attempted, ending with `crf-search-done` (exit 0) or `crf-search-error` (non-zero exit).
+Any number of `sample-encode-update` & a `sample-encode-done` per crf attempted, ending with `crf-search-done` (exit 0) or `crf-search-error` (non-zero exit).
 
 Guarantees:
-* Exactly one `sample-encode-done` per crf attempted.
+* Exactly one `sample-encode-done` per crf attempted, following that attempt's `sample-encode-update` messages.
 * The final line is a `crf-search-done` or `crf-search-error`. Other errors (e.g. invalid input) end the stream with no final json message: stderr `Error:` line & non-zero exit only.
 * A `crf-search-error` is immediately preceded by the failing attempt's `sample-encode-done`.
 
 ### Example: successful search
+`sample-encode-update` messages omitted for brevity.
 ```json
 {"crf":37.5,"from_cache":false,"predicted_encode_percent":3.9154531401777755,"predicted_encode_seconds":9.0,"predicted_encode_size":19469845,"type":"sample-encode-done","vmaf":90.38392639160156}
 {"crf":29.75,"from_cache":false,"predicted_encode_percent":13.785497397240093,"predicted_encode_seconds":13.0,"predicted_encode_size":68549279,"type":"sample-encode-done","vmaf":95.16242980957031}

@@ -104,14 +104,18 @@ pub async fn sample_encode(mut args: Args) -> anyhow::Result<()> {
     let mut run = pin!(run(args, probe.into()));
     while let Some(update) = run.next().await {
         match update? {
-            Update::Status(Status {
-                work,
-                fps,
-                progress,
-                sample,
-                samples,
-                full_pass,
-            }) => {
+            Update::Status(status) => {
+                if let StdoutFormat::Json = stdout_fmt {
+                    println!("{}", status.sample_encode_update_json(crf));
+                }
+                let Status {
+                    work,
+                    fps,
+                    progress,
+                    sample,
+                    samples,
+                    full_pass,
+                } = status;
                 match full_pass {
                     true => bar.set_prefix("Full pass"),
                     false => bar.set_prefix(format!("Sample {sample}/{samples}")),
@@ -903,6 +907,54 @@ pub struct Status {
     pub samples: u64,
     /// Encoding the entire input video
     pub full_pass: bool,
+}
+
+impl Status {
+    /// `sample-encode-update` json message, see _stdout-format-json.md_.
+    pub fn sample_encode_update_json(&self, crf: f32) -> serde_json::Value {
+        let mut json = serde_json::json!({
+            "type": "sample-encode-update",
+            "crf": crf,
+            "full_pass": self.full_pass,
+            "progress": self.progress,
+            "sample": self.sample,
+            "samples": self.samples,
+            "work": match self.work {
+                Work::Encode => "encode",
+                Work::Score(ScoreKind::Vmaf) => "vmaf",
+                Work::Score(ScoreKind::Xpsnr) => "xpsnr",
+            },
+        });
+        if self.fps > 0.0 {
+            json["fps"] = self.fps.into();
+        }
+        json
+    }
+}
+
+#[test]
+fn sample_encode_update_json_message() {
+    let mut status = Status {
+        work: Work::Encode,
+        fps: 31.5,
+        progress: 0.5,
+        sample: 2,
+        samples: 3,
+        full_pass: false,
+    };
+    assert_eq!(
+        status.sample_encode_update_json(29.25).to_string(),
+        r#"{"crf":29.25,"fps":31.5,"full_pass":false,"progress":0.5,"sample":2,"samples":3,"type":"sample-encode-update","work":"encode"}"#
+    );
+
+    // unknown fps is omitted
+    status.work = Work::Score(ScoreKind::Xpsnr);
+    status.fps = 0.0;
+    status.full_pass = true;
+    assert_eq!(
+        status.sample_encode_update_json(29.25).to_string(),
+        r#"{"crf":29.25,"full_pass":true,"progress":0.5,"sample":2,"samples":3,"type":"sample-encode-update","work":"xpsnr"}"#
+    );
 }
 
 #[derive(Debug)]
