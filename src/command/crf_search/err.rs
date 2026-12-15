@@ -14,13 +14,6 @@ impl Error {
         }
         Ok(())
     }
-
-    pub fn ensure_or_no_good_crf(condition: bool, last: &Sample) -> Result<(), Self> {
-        if !condition {
-            return Err(Self::NoGoodCrf { last: last.clone() });
-        }
-        Ok(())
-    }
 }
 
 impl From<anyhow::Error> for Error {

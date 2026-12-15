@@ -69,6 +69,13 @@ pub struct SearchArgs {
     #[arg(long, default_value_t = 80.0)]
     pub max_encoded_percent: f32,
 
+    /// Minimum desired encoded size percentage of the input size.
+    ///
+    /// If the crf delivering the min score would encode smaller than this, a higher
+    /// quality crf is used instead so the encode is at least this size.
+    #[arg(long)]
+    pub min_encoded_percent: Option<f32>,
+
     /// Minimum (highest quality) crf value to try.
     ///
     /// [default: 10, 5 for svt-av1, 2 for mpeg2video]
@@ -152,6 +159,12 @@ impl SearchArgs {
         {
             anyhow::bail!("Invalid use of --vmaf NUMBER, did you mean: --min-vmaf {num}");
         }
+        if let Some(min) = self.min_encoded_percent {
+            anyhow::ensure!(
+                min < self.max_encoded_percent,
+                "Invalid --min-encoded-percent & --max-encoded-percent"
+            );
+        }
         Ok(())
     }
 }
@@ -179,6 +192,7 @@ pub async fn crf_search(
 
     let min_score = search.min_score();
     let max_encoded_percent = search.max_encoded_percent;
+    let min_encoded_percent = search.min_encoded_percent;
     let thorough = search.thorough;
     let enc_args = search.args.clone();
     let verbose = search.verbose;
@@ -187,7 +201,7 @@ pub async fn crf_search(
     while let Some(update) = run.next().await {
         let update = update.inspect_err(|e| {
             if let Error::NoGoodCrf { last } = e {
-                last.print_attempt(&bar, min_score, max_encoded_percent);
+                last.print_attempt(&bar, min_score, min_encoded_percent, max_encoded_percent);
                 if let StdoutFormat::Json = stdout_format {
                     println!("{}", error_json(e));
                 }
@@ -237,7 +251,9 @@ pub async fn crf_search(
                     println!("{}", sample.enc.sample_encode_done_json(sample.crf));
                 }
             }
-            Update::RunResult(result) => result.print_attempt(&bar, min_score, max_encoded_percent),
+            Update::RunResult(result) => {
+                result.print_attempt(&bar, min_score, min_encoded_percent, max_encoded_percent)
+            }
             Update::Done(best) => {
                 info!("crf {} successful", best.crf);
                 bar.finish_with_message("");
@@ -265,6 +281,7 @@ pub fn run(
         min_vmaf,
         min_xpsnr,
         max_encoded_percent,
+        min_encoded_percent,
         min_crf,
         max_crf,
         crf_increment,
@@ -311,6 +328,14 @@ pub fn run(
 
         let (min_q, max_q) = q_conv.min_max_q(min_crf, max_crf);
         assert!(min_q < max_q);
+        let criteria = Criteria {
+            min_score,
+            min_encoded_percent,
+            max_encoded_percent,
+            min_q,
+            max_q,
+            cut_on_iter2,
+        };
         let mut q = (min_q + max_q) / 2;
 
         let mut args = sample_encode::Args {
@@ -354,71 +379,123 @@ pub fn run(
                 q,
                 enc: sample_enc_output.context("no sample output?")?,
             };
-            let score = sample.enc.single_score();
             crf_attempts.push(sample.clone());
             yield Update::SampleEncodeDone(sample.clone());
-            let sample_small_enough = sample.enc.encode_percent <= max_encoded_percent as _;
 
-            if score > min_score {
-                // good
-                if sample_small_enough && score < min_score + higher_tolerance {
-                    yield Update::Done(sample);
+            match criteria.next(&crf_attempts, higher_tolerance) {
+                Next::Done(best) => {
+                    if best.q != sample.q {
+                        yield Update::RunResult(sample);
+                    }
+                    yield Update::Done(best);
                     return;
                 }
-                let u_bound = crf_attempts
-                    .iter()
-                    .filter(|s| s.q > sample.q)
-                    .min_by_key(|s| s.q);
-
-                match u_bound {
-                    Some(upper) if upper.q == sample.q + 1 => {
-                        Error::ensure_or_no_good_crf(sample_small_enough, &sample)?;
-                        yield Update::Done(sample);
-                        return;
-                    }
-                    Some(upper) => {
-                        q = vmaf_lerp_q(min_score, upper, &sample);
-                    }
-                    None if sample.q == max_q => {
-                        Error::ensure_or_no_good_crf(sample_small_enough, &sample)?;
-                        yield Update::Done(sample);
-                        return;
-                    }
-                    None if cut_on_iter2 && run == 1 && sample.q + 1 < max_q => {
-                        q = (sample.q as f32 * 0.4 + max_q as f32 * 0.6).round() as _;
-                    }
-                    None => q = max_q,
-                };
-            } else {
-                // not good enough
-                if !sample_small_enough || sample.q == min_q {
-                    Err(Error::NoGoodCrf { last: sample.clone() })?;
-                }
-
-                let l_bound = crf_attempts
-                    .iter()
-                    .filter(|s| s.q < sample.q)
-                    .max_by_key(|s| s.q);
-
-                match l_bound {
-                    Some(lower) if lower.q + 1 == sample.q => {
-                        Error::ensure_or_no_good_crf(lower.enc.encode_percent <= max_encoded_percent as _, &sample)?;
-                        yield Update::RunResult(sample.clone());
-                        yield Update::Done(lower.clone());
-                        return;
-                    }
-                    Some(lower) => {
-                        q = vmaf_lerp_q(min_score, &sample, lower);
-                    }
-                    None if cut_on_iter2 && run == 1 && sample.q > min_q + 1 => {
-                        q = (sample.q as f32 * 0.4 + min_q as f32 * 0.6).round() as _;
-                    }
-                    None => q = min_q,
-                };
+                Next::Try(next_q) => q = next_q,
+                Next::NoGoodCrf => Err(Error::NoGoodCrf { last: sample.clone() })?,
             }
             yield Update::RunResult(sample.clone());
         }
         unreachable!();
+    }
+}
+
+/// Criteria deciding how the search proceeds after each attempt.
+struct Criteria {
+    min_score: f32,
+    min_encoded_percent: Option<f32>,
+    max_encoded_percent: f32,
+    min_q: i64,
+    max_q: i64,
+    cut_on_iter2: bool,
+}
+
+/// Next search step.
+enum Next {
+    /// Search succeeded with this attempt.
+    Done(Sample),
+    /// Attempt this q.
+    Try(i64),
+    NoGoodCrf,
+}
+
+impl Criteria {
+    /// Decide what to do after the latest (last) of `attempts`.
+    ///
+    /// A "good" attempt has a high enough score & is not under the min encoded percent.
+    /// As score & size both fall as q rises the best q is the highest good one.
+    fn next(&self, attempts: &[Sample], higher_tolerance: f32) -> Next {
+        let sample = attempts.last().expect("no attempts");
+        let score = sample.enc.single_score();
+        let small_enough = sample.enc.encode_percent <= f64::from(self.max_encoded_percent);
+
+        if score > self.min_score && !self.too_small(sample) {
+            // good
+            if small_enough && score < self.min_score + higher_tolerance {
+                return Next::Done(sample.clone());
+            }
+            let u_bound = attempts
+                .iter()
+                .filter(|s| s.q > sample.q)
+                .min_by_key(|s| s.q);
+
+            match u_bound {
+                Some(upper) if upper.q == sample.q + 1 => self.done_if_small_enough(sample),
+                Some(upper) => Next::Try(self.lerp_q(upper, sample)),
+                None if sample.q == self.max_q => self.done_if_small_enough(sample),
+                None if self.cut_on_iter2 && attempts.len() == 1 && sample.q + 1 < self.max_q => {
+                    Next::Try((sample.q as f32 * 0.4 + self.max_q as f32 * 0.6).round() as _)
+                }
+                None => Next::Try(self.max_q),
+            }
+        } else {
+            // not good enough
+            if !small_enough || sample.q == self.min_q {
+                return Next::NoGoodCrf;
+            }
+
+            let l_bound = attempts
+                .iter()
+                .filter(|s| s.q < sample.q)
+                .max_by_key(|s| s.q);
+
+            match l_bound {
+                Some(lower) if lower.q + 1 == sample.q => self.done_if_small_enough(lower),
+                Some(lower) => Next::Try(self.lerp_q(sample, lower)),
+                None if self.cut_on_iter2 && attempts.len() == 1 && sample.q > self.min_q + 1 => {
+                    Next::Try((sample.q as f32 * 0.4 + self.min_q as f32 * 0.6).round() as _)
+                }
+                None => Next::Try(self.min_q),
+            }
+        }
+    }
+
+    fn too_small(&self, sample: &Sample) -> bool {
+        self.min_encoded_percent
+            .is_some_and(|min| sample.enc.encode_percent < f64::from(min))
+    }
+
+    fn done_if_small_enough(&self, sample: &Sample) -> Next {
+        match sample.enc.encode_percent <= f64::from(self.max_encoded_percent) {
+            true => Next::Done(sample.clone()),
+            false => Next::NoGoodCrf,
+        }
+    }
+
+    /// Produce a q value between a not good `worse_q` & a good `better_q` by interpolating
+    /// towards the min score and/or min encoded percent, whichever `worse_q` fails.
+    /// If it fails both the higher quality guess is used.
+    fn lerp_q(&self, worse_q: &Sample, better_q: &Sample) -> i64 {
+        let by_score = (worse_q.enc.single_score() <= self.min_score)
+            .then(|| vmaf_lerp_q(self.min_score, worse_q, better_q));
+        let by_size = self
+            .min_encoded_percent
+            .filter(|_| self.too_small(worse_q))
+            .map(|min| size_lerp_q(min, worse_q, better_q));
+        by_score
+            .into_iter()
+            .chain(by_size)
+            .min()
+            .expect("worse_q is good")
     }
 }
 
@@ -430,7 +507,19 @@ pub struct Sample {
 }
 
 impl Sample {
-    pub fn print_attempt(&self, bar: &ProgressBar, min_score: f32, max_encoded_percent: f32) {
+    /// Returns true if the predicted encode size is outside the desired min/max percent.
+    pub fn outside_encoded_percent(&self, min: Option<f32>, max: f32) -> bool {
+        self.enc.encode_percent > f64::from(max)
+            || min.is_some_and(|min| self.enc.encode_percent < f64::from(min))
+    }
+
+    pub fn print_attempt(
+        &self,
+        bar: &ProgressBar,
+        min_score: f32,
+        min_encoded_percent: Option<f32>,
+        max_encoded_percent: f32,
+    ) {
         if bar.is_hidden() {
             info!(
                 "crf {} {} {:.2} ({:.0}%){}",
@@ -461,7 +550,7 @@ impl Sample {
             crf = crf.red().bright();
             score = score.red().bright();
         }
-        if self.enc.encode_percent > max_encoded_percent as _ {
+        if self.outside_encoded_percent(min_encoded_percent, max_encoded_percent) {
             crf = crf.red().bright();
             percent = percent.red().bright();
         }
@@ -564,6 +653,66 @@ fn vmaf_lerp_q(min_vmaf: f32, worse_q: &Sample, better_q: &Sample) -> i64 {
     let q_diff = worse_q.q - better_q.q;
     let lerp = (worse_q.q as f32 - q_diff as f32 * vmaf_factor).round() as i64;
     lerp.clamp(better_q.q + 1, worse_q.q - 1)
+}
+
+/// Produce a q value between given samples using encoded size interpolation
+/// so the output q value should produce the `min_percent`.
+///
+/// Interpolates the log of the size, as size changes roughly exponentially with crf.
+fn size_lerp_q(min_percent: f32, worse_q: &Sample, better_q: &Sample) -> i64 {
+    let worse_ln = worse_q.enc.encode_percent.ln();
+    let better_ln = better_q.enc.encode_percent.ln();
+    let factor = (f64::from(min_percent).ln() - worse_ln) / (better_ln - worse_ln);
+
+    let q_diff = worse_q.q - better_q.q;
+    let lerp = (worse_q.q as f64 - q_diff as f64 * factor).round() as i64;
+    lerp.clamp(better_q.q + 1, worse_q.q - 1)
+}
+
+/// Run a search using a simple crf->score/size model returning the successful q, if any.
+#[cfg(test)]
+fn test_search_q(min_encoded_percent: Option<f32>, max_encoded_percent: f32) -> Option<i64> {
+    let criteria = Criteria {
+        min_score: 95.0,
+        min_encoded_percent,
+        max_encoded_percent,
+        min_q: 10,
+        max_q: 55,
+        cut_on_iter2: true,
+    };
+    let mut attempts = Vec::new();
+    let mut q = 32;
+    loop {
+        let mut sample = test_sample();
+        sample.q = q;
+        // q39: 95.15, q40: 95.0
+        sample.enc.vmaf_score = Some(101.0 - q as f32 * 0.15);
+        // q10: 79.8%, q21: 50.9%, q22: 48.9%, q39: 24.4%
+        sample.enc.encode_percent = 120.0 * 0.96_f64.powi(q as _);
+        attempts.push(sample);
+        match criteria.next(&attempts, 0.0) {
+            Next::Done(best) => return Some(best.q),
+            Next::Try(next_q) => q = next_q,
+            Next::NoGoodCrf => return None,
+        }
+    }
+}
+
+#[test]
+fn search_min_encoded_percent() {
+    // min score is the limit
+    assert_eq!(test_search_q(None, 80.0), Some(39));
+    assert_eq!(test_search_q(Some(20.0), 80.0), Some(39));
+    // min encoded percent is the limit, so a higher quality q is used
+    assert_eq!(test_search_q(Some(50.0), 80.0), Some(21));
+}
+
+#[test]
+fn search_min_encoded_percent_no_good_crf() {
+    // even the min q is too small
+    assert_eq!(test_search_q(Some(85.0), 90.0), None);
+    // nothing fits between min & max
+    assert_eq!(test_search_q(Some(50.0), 50.5), None);
 }
 
 /// sample_progress: [0, 1]

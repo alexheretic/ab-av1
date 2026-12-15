@@ -1,3 +1,7 @@
+# Unreleased (0.12.1)
+* Add crf-search & auto-encode `--min-encoded-percent`, setting a minimum encoded size. If the crf
+  delivering the min score would encode smaller a higher quality crf is used instead.
+
 # v0.12.0
 * Use vmaf v1.0.16 models by default.
   Fallbacks to retrying with previous v0 model defaults if the newer models are not supported.

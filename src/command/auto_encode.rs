@@ -77,6 +77,7 @@ pub async fn auto_encode(Args { mut search, encode }: Args) -> anyhow::Result<()
 
     let min_score = search.min_score();
     let max_encoded_percent = search.max_encoded_percent;
+    let min_encoded_percent = search.min_encoded_percent;
     let enc_args = search.args.clone();
     let thorough = search.thorough;
     let verbose = search.verbose;
@@ -99,7 +100,7 @@ pub async fn auto_encode(Args { mut search, encode }: Args) -> anyhow::Result<()
                         vmaf = vmaf.red();
                     }
                     let mut percent = style!("{:.0}%", last.enc.encode_percent);
-                    if last.enc.encode_percent > max_encoded_percent as _ {
+                    if last.outside_encoded_percent(min_encoded_percent, max_encoded_percent) {
                         percent = percent.red();
                     }
                     let score_kind = last.enc.single_score_kind();
@@ -152,7 +153,7 @@ pub async fn auto_encode(Args { mut search, encode }: Args) -> anyhow::Result<()
                     .log_level()
                     .is_some_and(|lvl| lvl > log::Level::Error)
                 {
-                    result.print_attempt(&bar, min_score, max_encoded_percent)
+                    result.print_attempt(&bar, min_score, min_encoded_percent, max_encoded_percent)
                 }
             }
             Ok(crf_search::Update::Done(result)) => best = Some(result),

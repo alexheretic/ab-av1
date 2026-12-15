@@ -51,7 +51,7 @@ Field | Description | Type/Units
 ```
 
 ## `crf-search-error`
-Emitted when the search fails to find a crf satisfying the min score & max encoded percent. Follows the failing attempt's `sample-encode-done`, which carries that attempt's crf & scores. As in human mode, `Error: Failed to find a suitable crf` goes to stderr and the exit code is non-zero.
+Emitted when the search fails to find a crf satisfying the min score & min/max encoded percent. Follows the failing attempt's `sample-encode-done`, which carries that attempt's crf & scores. As in human mode, `Error: Failed to find a suitable crf` goes to stderr and the exit code is non-zero.
 
 Field | Description | Type/Units
 ---|---|---

@@ -21,6 +21,9 @@ ab-av1 auto-encode [OPTIONS] -i <INPUT> --preset <PRESET> --min-vmaf <MIN_VMAF>
 Interpolated binary search using [sample-encode](#command-sample-encode) to find the best 
 crf value delivering `--min-vmaf` & `--max-encoded-percent`.
 
+Optionally `--min-encoded-percent` sets a minimum encoded size, using a higher quality crf
+than the `--min-vmaf` requires if the encode would otherwise be smaller.
+
 Outputs:
 * Best crf value
 * Mean sample VMAF score
