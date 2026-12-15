@@ -20,15 +20,16 @@ jobs:
     - run: cargo run --locked -- print-completions fish
     - run: cargo run --locked -- print-completions zsh
 
-  # Disabled while we no longer need cfg(windows) code
-  # test-windows:
-  #   runs-on: windows-latest
-  #   env:
-  #     RUST_BACKTRACE: 1
-  #   steps:
-  #   - run: rustup update stable
-  #   - uses: actions/checkout@v6
-  #   - run: cargo check
+  # check non-linux platforms compile
+  check:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - run: rustup update stable
+    - uses: actions/checkout@v6
+    - run: cargo check --locked
 
   rustfmt:
     runs-on: ubuntu-latest

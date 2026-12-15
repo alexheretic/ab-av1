@@ -4,6 +4,8 @@ on:
   push:
     tags:
     - '*'
+  # Manual runs build the binaries as workflow artifacts without releasing
+  workflow_dispatch:
 
 jobs:
   linux-bin:
@@ -16,7 +18,12 @@ jobs:
     - run: cargo build --release --locked --target=x86_64-unknown-linux-musl
     - run: tar c ab-av1 | zstd -T0 -19 > ab-av1-${{ github.ref_name }}-x86_64-unknown-linux-musl.tar.zst
       working-directory: target/x86_64-unknown-linux-musl/release/
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ab-av1-x86_64-unknown-linux-musl
+        path: target/x86_64-unknown-linux-musl/release/ab-av1-${{ github.ref_name }}-x86_64-unknown-linux-musl.tar.zst
     - uses: svenstaro/upload-release-action@v2
+      if: github.ref_type == 'tag'
       with:
         repo_token: ${{ secrets.GITHUB_TOKEN }}
         file: target/x86_64-unknown-linux-musl/release/ab-av1-${{ github.ref_name }}-x86_64-unknown-linux-musl.tar.zst
@@ -29,9 +36,38 @@ jobs:
     - run: rustup update stable
     - uses: actions/checkout@v6
     - run: cargo build --release --locked
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ab-av1-x86_64-pc-windows-msvc
+        path: target/release/ab-av1.exe
     - uses: svenstaro/upload-release-action@v2
+      if: github.ref_type == 'tag'
       with:
         repo_token: ${{ secrets.GITHUB_TOKEN }}
         file: target/release/ab-av1.exe
+        tag: ${{ github.ref }}
+        overwrite: true
+  macos-bin:
+    name: Build macOS ${{ matrix.target }} binary
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+    - run: rustup update stable
+    - run: rustup target add ${{ matrix.target }}
+    - uses: actions/checkout@v6
+    - run: cargo build --release --locked --target=${{ matrix.target }}
+    - run: tar c ab-av1 | zstd -T0 -19 > ab-av1-${{ github.ref_name }}-${{ matrix.target }}.tar.zst
+      working-directory: target/${{ matrix.target }}/release/
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ab-av1-${{ matrix.target }}
+        path: target/${{ matrix.target }}/release/ab-av1-${{ github.ref_name }}-${{ matrix.target }}.tar.zst
+    - uses: svenstaro/upload-release-action@v2
+      if: github.ref_type == 'tag'
+      with:
+        repo_token: ${{ secrets.GITHUB_TOKEN }}
+        file: target/${{ matrix.target }}/release/ab-av1-${{ github.ref_name }}-${{ matrix.target }}.tar.zst
         tag: ${{ github.ref }}
         overwrite: true
