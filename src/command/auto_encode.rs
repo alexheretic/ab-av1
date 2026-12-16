@@ -165,6 +165,8 @@ pub async fn auto_encode(Args { mut search, encode }: Args) -> anyhow::Result<()
             .template(SPINNER_FINISHED)?
             .progress_chars(PROGRESS_CHARS),
     );
+    log::info!("crf {} successful", best.crf);
+    bar.set_prefix(format!("crf {}", style(TerseF32(best.crf)).green()));
     bar.finish_with_message(format!(
         "{} {:.2}, size {}",
         best.enc.single_score_kind(),
