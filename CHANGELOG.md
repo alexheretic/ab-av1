@@ -1,3 +1,8 @@
+# Unreleased
+* crf-search & auto-encode: Explain why the search failed in the "Failed to find a suitable crf" error,
+  with the `--min-vmaf`/`--min-xpsnr` & `--max-encoded-percent` values used.
+  The json `crf-search-error` message includes the same text.
+
 # v0.12.0
 * Use vmaf v1.0.16 models by default.
   Fallbacks to retrying with previous v0 model defaults if the newer models are not supported.

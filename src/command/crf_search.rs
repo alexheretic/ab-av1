@@ -2,6 +2,8 @@ mod err;
 
 pub use err::Error;
 
+use err::NoGoodCrfReason;
+
 use crate::{
     command::{
         PROGRESS_CHARS, args,
@@ -186,7 +188,7 @@ pub async fn crf_search(
     let mut run = pin!(run(search, probe.into()));
     while let Some(update) = run.next().await {
         let update = update.inspect_err(|e| {
-            if let Error::NoGoodCrf { last } = e {
+            if let Error::NoGoodCrf { last, .. } = e {
                 last.print_attempt(&bar, min_score, max_encoded_percent);
                 if let StdoutFormat::Json = stdout_format {
                     println!("{}", error_json(e));
@@ -289,6 +291,7 @@ pub fn run(
         // by default use vmaf 95, otherwise use whatever is specified
         let min_score = min_vmaf.or(min_xpsnr).unwrap_or(DEFAULT_MIN_VMAF);
         let user_score_tolerance = score_tolerance.or(thorough.then_some(0.05));
+        let too_large_reason = NoGoodCrfReason::TooLarge { min_score, max_encoded_percent };
 
         // Whether to make the 2nd iteration on the ~20%/~80% crf point instead of the min/max to
         // improve interpolation by narrowing the crf range a 20% (or 30%) subrange.
@@ -372,7 +375,7 @@ pub fn run(
 
                 match u_bound {
                     Some(upper) if upper.q == sample.q + 1 => {
-                        Error::ensure_or_no_good_crf(sample_small_enough, &sample)?;
+                        Error::ensure_or_no_good_crf(sample_small_enough, &sample, too_large_reason)?;
                         yield Update::Done(sample);
                         return;
                     }
@@ -380,7 +383,7 @@ pub fn run(
                         q = vmaf_lerp_q(min_score, upper, &sample);
                     }
                     None if sample.q == max_q => {
-                        Error::ensure_or_no_good_crf(sample_small_enough, &sample)?;
+                        Error::ensure_or_no_good_crf(sample_small_enough, &sample, too_large_reason)?;
                         yield Update::Done(sample);
                         return;
                     }
@@ -391,9 +394,11 @@ pub fn run(
                 };
             } else {
                 // not good enough
-                if !sample_small_enough || sample.q == min_q {
-                    Err(Error::NoGoodCrf { last: sample.clone() })?;
+                if sample.q == min_q {
+                    Err(Error::NoGoodCrf { last: sample.clone(), reason: NoGoodCrfReason::LowScore { min_score } })?;
                 }
+                // higher quality crfs would be even larger
+                Error::ensure_or_no_good_crf(sample_small_enough, &sample, too_large_reason)?;
 
                 let l_bound = crf_attempts
                     .iter()
@@ -402,7 +407,11 @@ pub fn run(
 
                 match l_bound {
                     Some(lower) if lower.q + 1 == sample.q => {
-                        Error::ensure_or_no_good_crf(lower.enc.encode_percent <= max_encoded_percent as _, &sample)?;
+                        Error::ensure_or_no_good_crf(
+                            lower.enc.encode_percent <= max_encoded_percent as _,
+                            &sample,
+                            too_large_reason,
+                        )?;
                         yield Update::RunResult(sample.clone());
                         yield Update::Done(lower.clone());
                         return;
@@ -532,10 +541,14 @@ fn done_json_message() {
 fn error_json_message() {
     let err = Error::NoGoodCrf {
         last: test_sample(),
+        reason: NoGoodCrfReason::TooLarge {
+            min_score: 95.0,
+            max_encoded_percent: 80.0,
+        },
     };
     assert_eq!(
         error_json(&err).to_string(),
-        r#"{"message":"Failed to find a suitable crf","type":"crf-search-error"}"#
+        r#"{"message":"Failed to find a suitable crf: no crf in the search range meets both --min-vmaf 95 and --max-encoded-percent 80","type":"crf-search-error"}"#
     );
 }
 
