@@ -1,3 +1,7 @@
+# Unreleased
+* auto-encode: Show the chosen crf, instead of the last crf attempted, in the finished crf-search
+  progress bar. Log it as crf-search does.
+
 # v0.12.0
 * Use vmaf v1.0.16 models by default.
   Fallbacks to retrying with previous v0 model defaults if the newer models are not supported.
