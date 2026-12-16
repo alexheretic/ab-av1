@@ -51,7 +51,7 @@ Field | Description | Type/Units
 ```
 
 ## `crf-search-error`
-Emitted when the search fails to find a crf satisfying the min score & max encoded percent. Follows the failing attempt's `sample-encode-done`, which carries that attempt's crf & scores. As in human mode, `Error: Failed to find a suitable crf` goes to stderr and the exit code is non-zero.
+Emitted when the search fails to find a crf satisfying the min score & max encoded percent. Follows the failing attempt's `sample-encode-done`, which carries that attempt's crf & scores. As in human mode, the message also goes to stderr as an `Error: ...` line and the exit code is non-zero.
 
 Field | Description | Type/Units
 ---|---|---
@@ -60,7 +60,7 @@ Field | Description | Type/Units
 
 ### Example
 ```json
-{"message":"Failed to find a suitable crf","type":"crf-search-error"}
+{"message":"Failed to find a suitable crf: no crf in the search range meets both --min-vmaf 95 and --max-encoded-percent 80","type":"crf-search-error"}
 ```
 
 ## `sample-encode` output
@@ -83,6 +83,7 @@ Guarantees:
 
 ### Example: failed search
 ```json
-{"crf":18.0,"from_cache":false,"predicted_encode_percent":58.12225504159517,"predicted_encode_seconds":18.0,"predicted_encode_size":289016681,"type":"sample-encode-done","vmaf":98.99139404296875}
-{"message":"Failed to find a suitable crf","type":"crf-search-error"}
+{"crf":31.0,"from_cache":false,"predicted_encode_percent":97.95842309349419,"predicted_encode_seconds":4.0,"predicted_encode_size":8716743,"type":"sample-encode-done","vmaf":90.86007690429688}
+{"crf":32.0,"from_cache":false,"predicted_encode_percent":92.64368806548902,"predicted_encode_seconds":4.0,"predicted_encode_size":8243816,"type":"sample-encode-done","vmaf":90.40303039550781}
+{"message":"Failed to find a suitable crf: no crf in the search range meets both --min-vmaf 90.6 and --max-encoded-percent 95","type":"crf-search-error"}
 ```
