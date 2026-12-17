@@ -112,19 +112,26 @@ impl FfmpegOut {
                 time: Duration::new(h as u64 * 60 * 60 + m as u64 * 60 + s as u64, ns),
             });
         }
-        if line.starts_with("video:") && line.contains("muxing overhead") {
-            let video = parse_label_size("video:", line)?;
-            let audio = parse_label_size("audio:", line)?;
-            let subtitle = parse_label_size("subtitle:", line)?;
-            let other = parse_label_size("other streams:", line)?;
-            return Some(Self::StreamSizes {
-                video,
-                audio,
-                subtitle,
-                other,
-            });
-        }
         None
+    }
+
+    /// Find the final stream sizes line, e.g.
+    /// `video:2897022kB audio:537162kB subtitle:0kB other streams:0kB ... muxing overhead: 0.29%`
+    /// or with newer ffmpeg `[out#0/matroska @ ...] video:661KiB audio:156KiB ...`.
+    ///
+    /// Newer ffmpeg prints this line before the final progress line, so search all stored lines.
+    fn find_stream_sizes(chunks: &Chunks) -> Option<Self> {
+        chunks.rfind_line_map(|line| {
+            if !line.contains("video:") || !line.contains("muxing overhead") {
+                return None;
+            }
+            Some(Self::StreamSizes {
+                video: parse_label_size("video:", line)?,
+                audio: parse_label_size("audio:", line)?,
+                subtitle: parse_label_size("subtitle:", line)?,
+                other: parse_label_size("other streams:", line)?,
+            })
+        })
     }
 
     pub fn stream(child: Child, name: &'static str, cmd_str: String) -> FfmpegOutStream {
@@ -153,7 +160,11 @@ fn parse_label_substr<'a>(label: &str, line: &'a str) -> Option<&'a str> {
 
 fn parse_label_size(label: &str, line: &str) -> Option<u64> {
     let size = parse_label_substr(label, line)?;
-    let kbs: u64 = size.strip_suffix("kB")?.parse().ok()?;
+    let kbs: u64 = size
+        .strip_suffix("KiB")
+        .or_else(|| size.strip_suffix("kB"))?
+        .parse()
+        .ok()?;
     Some(kbs * 1024)
 }
 
@@ -285,6 +296,9 @@ impl Stream for FfmpegOutStream {
                         {
                             return Poll::Ready(Some(Err(err)));
                         }
+                        if let Some(sizes) = FfmpegOut::find_stream_sizes(&self.chunks) {
+                            return Poll::Ready(Some(Ok(sizes)));
+                        }
                     }
                 },
                 None => return Poll::Ready(None),
@@ -331,12 +345,32 @@ fn parse_ffmpeg_progress_na_time() {
 
 #[test]
 fn parse_ffmpeg_stream_sizes() {
-    let out = "video:2897022kB audio:537162kB subtitle:0kB other streams:0kB global headers:0kB muxing overhead: 0.289700%\n";
+    let mut chunks = Chunks::default();
+    chunks.push(b"video:2897022kB audio:537162kB subtitle:0kB other streams:0kB global headers:0kB muxing overhead: 0.289700%\n");
     assert_eq!(
-        FfmpegOut::try_parse(out),
+        FfmpegOut::find_stream_sizes(&chunks),
         Some(FfmpegOut::StreamSizes {
             video: 2897022 * 1024,
             audio: 537162 * 1024,
+            subtitle: 0,
+            other: 0,
+        })
+    );
+}
+
+/// Newer ffmpeg: prefixed, KiB units & printed before the final progress line.
+#[test]
+fn parse_ffmpeg_stream_sizes_kib() {
+    let mut chunks = Chunks::default();
+    chunks.push(
+        b"[out#0/matroska @ 0000020cb9b7e580] video:661KiB audio:156KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 0.725805%\n\
+        frame=  300 fps=0.0 q=38.0 Lsize=     823KiB time=00:00:10.00 bitrate= 674.4kbits/s speed=24.5x elapsed=0:00:00.40    \n",
+    );
+    assert_eq!(
+        FfmpegOut::find_stream_sizes(&chunks),
+        Some(FfmpegOut::StreamSizes {
+            video: 661 * 1024,
+            audio: 156 * 1024,
             subtitle: 0,
             other: 0,
         })
